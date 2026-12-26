@@ -33,6 +33,12 @@ const comparisonFeatures = [
   <!-- Plans -->
   <section class="bg-white py-20">
     <div class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+      <div class="mx-auto mb-14 max-w-3xl text-center">
+        <label for="team" class="text-xl font-bold text-charcoal">How many of you take bookings? <output id="team-n" class="tabular-nums">4</output></label>
+        <input id="team" type="range" min="1" max="20" value="4" class="mt-4 block w-full cursor-pointer accent-mint-dark" />
+        <p id="team-price" class="mt-4 text-lg text-gray-700" aria-live="polite">Shop: &pound;29 a month for all 4 of you. That is &pound;7.25 each.</p>
+        <a href="/get-started/" class="mt-3 inline-block font-semibold text-mint-dark underline">Not sure? Answer seven questions</a>
+      </div>
       <div class="mx-auto grid max-w-3xl grid-cols-1 gap-8 md:grid-cols-2">
         <div class="relative flex flex-col rounded-2xl border-2 border-gray-100 bg-white p-8 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-xl">
           <h3 class="text-center text-lg font-bold text-charcoal">Solo</h3>
@@ -169,4 +175,18 @@ const comparisonFeatures = [
       </div>
     </div>
   </section>
+
+  <script>
+    import { each, planFor } from "../lib/plan";
+    const team = document.querySelector<HTMLInputElement>("#team")!;
+    const show = () => {
+      const staff = Number(team.value);
+      const { name, price } = planFor({ staff, locations: 1, problems: [], hasWebsite: true });
+      document.querySelector("#team-n")!.textContent = team.value;
+      document.querySelector("#team-price")!.textContent =
+        staff === 1 ? `${name}: £${price} a month for just you.` : `${name}: £${price} a month for all ${staff} of you. That is ${each(price, staff)} each.`;
+    };
+    team.addEventListener("input", show);
+    show();
+  </script>
 </BaseLayout>

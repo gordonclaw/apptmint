@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { each, planFor } from "../lib/plan";
 
 interface FormData {
   business_type: string;
@@ -14,6 +15,10 @@ interface FormData {
   email: string;
   phone: string;
   business_name: string;
+  books_by: string;
+  problems: string[];
+  wishes: string[];
+  consent: boolean;
 }
 
 interface ScoreResult {
@@ -26,12 +31,27 @@ interface ScoreResult {
   tier: string;
 }
 
-const STEPS = [
-  "Business",
-  "Online Presence",
-  "Your Details",
-  "Results",
+const STEPS = ["Your trade", "Your team", "Booking now", "What it costs you", "Extras", "Online", "Your details"];
+const RESULTS = STEPS.length;
+
+const TRADES = [
+  ["barber", "Barbershop"],
+  ["hairdresser", "Hair salon"],
+  ["hair-beauty", "Hair and beauty"],
+  ["beauty", "Nails, brows or beauty"],
+  ["therapy", "Physio or therapy"],
+  ["other", "Something else"],
 ];
+const BOOKS_BY = ["They ring us", "WhatsApp or text", "Instagram or Facebook", "They walk in", "A paper diary", "Another booking system"];
+const PROBLEMS = [
+  ["noshows", "People who book and don't turn up"],
+  ["phone", "The phone ringing mid-cut"],
+  ["empty", "Empty chairs on quiet days"],
+  ["return", "Clients who come once and vanish"],
+  ["evenings", "Evenings spent on admin"],
+  ["figures", "Not knowing what we really made"],
+];
+const WISHES = ["A loyalty card", "Consultation forms", "A cancellation list", "Prepaid bundles", "Deposits when they book", "Someone to ring for help"];
 
 function calculateScore(data: FormData): ScoreResult {
   let digital_presence = 0;
@@ -120,7 +140,7 @@ function calculateScore(data: FormData): ScoreResult {
 
 export default function LeadQuestionnaire() {
   const [step, setStep] = useState(0);
-  const [submitted, setSubmitted] = useState(false);
+  const [saved, setSaved] = useState(true);
   const [loading, setLoading] = useState(false);
   const [score, setScore] = useState<ScoreResult | null>(null);
   const [data, setData] = useState<FormData>({
@@ -137,22 +157,52 @@ export default function LeadQuestionnaire() {
     email: "",
     phone: "",
     business_name: "",
+    books_by: "",
+    problems: [],
+    wishes: [],
+    consent: false,
   });
+  const heading = useRef<HTMLHeadingElement>(null);
+  const moved = useRef(false);
 
-  const update = (field: keyof FormData, value: string | number) => {
+  useEffect(() => {
+    if (moved.current) heading.current?.focus();
+    moved.current = true;
+  }, [step]);
+
+  const plan = planFor({ staff: data.staff, locations: data.locations, problems: data.problems, hasWebsite: data.has_website !== "no" });
+
+  const update = (field: keyof FormData, value: string | number | boolean | string[]) => {
     setData((prev) => ({ ...prev, [field]: value }));
   };
 
-  const canProceed = () => {
-    if (step === 0) return data.business_type !== "" && data.years_in_business !== "";
-    if (step === 1) return data.has_website !== "";
-    if (step === 2) return data.name !== "" && data.email !== "" && data.business_name !== "";
-    return true;
+  const toggle = (field: "problems" | "wishes", value: string, max = Infinity) => {
+    const now = data[field];
+    if (now.includes(value)) update(field, now.filter((v) => v !== value));
+    else if (now.length < max) update(field, [...now, value]);
   };
+
+  const canProceed = [
+    data.business_type !== "" && data.years_in_business !== "",
+    true,
+    data.books_by !== "",
+    data.problems.length > 0,
+    true,
+    data.has_website !== "",
+    data.name.trim() !== "" && data.email.trim() !== "" && data.business_name.trim() !== "" && data.consent,
+  ][step];
 
   const handleSubmit = async () => {
     setLoading(true);
     const result = calculateScore(data);
+    let ok = false;
+    const label = (value: string) => PROBLEMS.find(([v]) => v === value)?.[1];
+    const notes = [
+      `Books by: ${data.books_by}`,
+      `Costs them most: ${data.problems.map(label).join("; ")}`,
+      `Wants: ${data.wishes.join("; ") || "nothing extra"}`,
+      `Shown: ${plan.name}, £${plan.monthly} a month${plan.upfront ? ` and £${plan.upfront} upfront` : ""}`,
+    ].join("\n");
     setScore(result);
 
     try {
@@ -162,7 +212,7 @@ export default function LeadQuestionnaire() {
 
       if (url && key) {
         const supabase = createClient(url, key);
-        await supabase.from("leads").insert({
+        const { error } = await supabase.from("leads").insert({
           business_type: data.business_type,
           business_name: data.business_name,
           locations: data.locations,
@@ -181,7 +231,10 @@ export default function LeadQuestionnaire() {
           score_business: result.business_size,
           score_seo_opportunity: result.seo_opportunity,
           effort_level: result.effort_level,
+          notes,
+          gdpr_consent: data.consent,
         });
+        ok = !error;
       } else {
         // Fallback to Netlify Forms
         const payload: Record<string, string> = {
@@ -204,116 +257,93 @@ export default function LeadQuestionnaire() {
           score_business: String(result.business_size),
           score_seo_opportunity: String(result.seo_opportunity),
           effort_level: result.effort_level,
+          notes,
         };
-        await fetch("/", {
+        const response = await fetch("/", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body: new URLSearchParams(payload).toString(),
         });
+        ok = response.ok;
       }
     } catch (err) {
       console.error("Form submission failed:", err);
     }
 
     setLoading(false);
-    setSubmitted(true);
-    setStep(3);
+    setSaved(ok);
+    setStep(RESULTS);
   };
 
   const inputClass =
     "w-full rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm text-gray-900 transition-all duration-200 placeholder:text-gray-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20";
 
   const optionBtn = (selected: boolean) =>
-    `flex-1 rounded-lg border-2 px-4 py-3 text-center text-sm font-medium transition-all duration-200 cursor-pointer ${
+    `flex-1 rounded-lg border-2 px-4 py-4 text-left text-base font-medium transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-40 ${
       selected
         ? "border-emerald-500 bg-emerald-50 text-emerald-700"
-        : "border-gray-200 bg-white text-gray-500 hover:border-gray-300"
+        : "border-gray-200 bg-white text-gray-700 hover:border-gray-400"
     }`;
 
-  return (
-    <div className="mx-auto max-w-2xl">
-      {/* Progress bar */}
-      <div className="mb-10">
-        <div className="flex items-center justify-between">
-          {STEPS.map((label, i) => (
-            <div key={label} className="flex flex-col items-center">
-              <div
-                className={`flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold transition-colors ${
-                  i <= step
-                    ? "bg-emerald-500 text-white"
-                    : "bg-gray-100 text-gray-400"
-                }`}
-              >
-                {i < step ? (
-                  <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                    <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-                  </svg>
-                ) : (
-                  i + 1
-                )}
-              </div>
-              <span className={`mt-2 hidden text-xs font-medium sm:block ${i <= step ? "text-emerald-600" : "text-gray-400"}`}>
-                {label}
-              </span>
-            </div>
-          ))}
-        </div>
-        <div className="relative mt-3 h-1 rounded-full bg-gray-100">
-          <div
-            className="absolute left-0 top-0 h-1 rounded-full bg-emerald-500 transition-all duration-500"
-            style={{ width: `${(step / (STEPS.length - 1)) * 100}%` }}
-          />
-        </div>
-      </div>
+  const title = (text: string, sub?: string) => (
+    <div>
+      <h2 ref={heading} tabIndex={-1} className="scroll-mt-40 text-3xl font-black text-gray-900 outline-none sm:text-4xl">{text}</h2>
+      {sub && <p className="mt-2 text-base text-gray-600">{sub}</p>}
+    </div>
+  );
 
-      {/* Step 1: Business */}
+  const counter = (field: "staff" | "locations", label: string) => (
+    <div className="flex items-center justify-between gap-4 rounded-lg border-2 border-gray-200 p-4">
+      <span className="text-base font-semibold text-gray-900">{label}</span>
+      <div className="flex items-center gap-2">
+        {[-1, 1].map((by) => (
+          <button
+            key={by}
+            type="button"
+            aria-label={`${by < 0 ? "Fewer" : "More"}: ${label}`}
+            disabled={by < 0 && data[field] === 1}
+            onClick={() => update(field, Math.min(99, data[field] + by))}
+            className={`${by > 0 ? "order-3" : ""} h-12 w-12 cursor-pointer rounded-lg bg-emerald-50 text-2xl font-bold text-emerald-700 hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-40`}
+          >
+            {by < 0 ? "\u2212" : "+"}
+          </button>
+        ))}
+        <output className="order-2 w-12 text-center text-2xl font-black tabular-nums text-gray-900">{data[field]}</output>
+      </div>
+    </div>
+  );
+
+  return (
+    <form
+      className="mx-auto max-w-2xl"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!canProceed || loading) return;
+        if (step === RESULTS - 1) handleSubmit();
+        else setStep(step + 1);
+      }}
+    >
+      {step < RESULTS && (
+        <div className="mb-10">
+          <p className="text-sm font-semibold text-gray-600">{STEPS[step]}, {step + 1} of {RESULTS}</p>
+          <div className="mt-3 flex gap-1.5" aria-hidden="true">
+            {STEPS.map((label, i) => (
+              <span key={label} className={`h-1.5 flex-1 rounded-full ${i <= step ? "bg-emerald-500" : "bg-gray-200"}`} />
+            ))}
+          </div>
+        </div>
+      )}
+
       {step === 0 && (
         <div className="space-y-6">
-          <div>
-            <label className="mb-3 block text-sm font-semibold text-gray-900">What type of business do you run?</label>
-            <div className="flex gap-3">
-              {[
-                { value: "barber", label: "Barber" },
-                { value: "hairdresser", label: "Hairdresser" },
-                { value: "both", label: "Both" },
-              ].map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => update("business_type", opt.value)}
-                  className={optionBtn(data.business_type === opt.value)}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+          {title("What's on the sign outside?")}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {TRADES.map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={data.business_type === value} onClick={() => update("business_type", value)} className={optionBtn(data.business_type === value)}>{label}</button>
+            ))}
           </div>
-
-          <div className="grid grid-cols-2 gap-6">
-            <div>
-              <label className="mb-1.5 block text-sm font-semibold text-gray-900">Number of locations</label>
-              <input
-                type="number"
-                min="1"
-                value={data.locations}
-                onChange={(e) => update("locations", parseInt(e.target.value) || 1)}
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-sm font-semibold text-gray-900">Number of staff</label>
-              <input
-                type="number"
-                min="1"
-                value={data.staff}
-                onChange={(e) => update("staff", parseInt(e.target.value) || 1)}
-                className={inputClass}
-              />
-            </div>
-          </div>
-
           <div>
-            <label className="mb-3 block text-sm font-semibold text-gray-900">How long have you been in business?</label>
+            <p className="mb-3 block text-sm font-semibold text-gray-900">How long have you been in business?</p>
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-5">
               {[
                 { value: "less-than-1", label: "< 1 year" },
@@ -325,6 +355,7 @@ export default function LeadQuestionnaire() {
                 <button
                   key={opt.value}
                   type="button"
+                  aria-pressed={data.years_in_business === opt.value}
                   onClick={() => update("years_in_business", opt.value)}
                   className={optionBtn(data.years_in_business === opt.value)}
                 >
@@ -336,21 +367,67 @@ export default function LeadQuestionnaire() {
         </div>
       )}
 
-      {/* Step 2: Online presence */}
       {step === 1 && (
         <div className="space-y-6">
+          {title("How many of you take bookings?", "Count yourself, and anyone renting a chair.")}
+          {counter("staff", "People")}
+          {counter("locations", "Shops")}
+          <p className="rounded-lg bg-gray-50 p-5 text-base text-gray-700" aria-live="polite">
+            <strong className="text-gray-900">{plan.name}, £{plan.price} a month.</strong>{" "}
+            {data.staff > 1 ? `That is ${each(plan.price, data.staff)} each, and it stays £${plan.price} when you take someone on.` : plan.name === "Solo" ? "One person, unlimited bookings." : "Unlimited staff and bookings."}
+          </p>
+        </div>
+      )}
+
+      {step === 2 && (
+        <div className="space-y-6">
+          {title("How do most people book with you today?")}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {BOOKS_BY.map((label) => (
+              <button key={label} type="button" aria-pressed={data.books_by === label} onClick={() => update("books_by", label)} className={optionBtn(data.books_by === label)}>{label}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {step === 3 && (
+        <div className="space-y-6">
+          {title("What's costing you the most?", `Choose up to three. ${data.problems.length} chosen.`)}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {PROBLEMS.map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={data.problems.includes(value)} disabled={data.problems.length === 3 && !data.problems.includes(value)} onClick={() => toggle("problems", value, 3)} className={optionBtn(data.problems.includes(value))}>{label}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {step === 4 && (
+        <div className="space-y-6">
+          {title("What would you add if you could?", "These are not in Apptmint yet. Your answers help decide what we build next.")}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {WISHES.map((label) => (
+              <button key={label} type="button" aria-pressed={data.wishes.includes(label)} onClick={() => toggle("wishes", label)} className={optionBtn(data.wishes.includes(label))}>{label}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Online presence */}
+      {step === 5 && (
+        <div className="space-y-6">
+          {title("Where can people find you?")}
           <div>
-            <label className="mb-3 block text-sm font-semibold text-gray-900">Do you have a website?</label>
+            <p className="mb-3 block text-sm font-semibold text-gray-900">Do you have a website?</p>
             <div className="flex gap-3">
-              <button type="button" onClick={() => update("has_website", "yes")} className={optionBtn(data.has_website === "yes")}>Yes</button>
-              <button type="button" onClick={() => update("has_website", "no")} className={optionBtn(data.has_website === "no")}>No</button>
+              <button type="button" aria-pressed={data.has_website === "yes"} onClick={() => update("has_website", "yes")} className={optionBtn(data.has_website === "yes")}>Yes</button>
+              <button type="button" aria-pressed={data.has_website === "no"} onClick={() => update("has_website", "no")} className={optionBtn(data.has_website === "no")}>No</button>
             </div>
           </div>
 
           {data.has_website === "yes" && (
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-gray-900">Website URL</label>
-              <input
+              <label htmlFor="website_url" className="mb-1.5 block text-sm font-semibold text-gray-900">Website URL</label>
+              <input id="website_url"
                 type="url"
                 value={data.website_url}
                 onChange={(e) => update("website_url", e.target.value)}
@@ -361,10 +438,10 @@ export default function LeadQuestionnaire() {
           )}
 
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-gray-900">Instagram handle</label>
+            <label htmlFor="instagram" className="mb-1.5 block text-sm font-semibold text-gray-900">Instagram handle</label>
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">@</span>
-              <input
+              <input id="instagram"
                 type="text"
                 value={data.instagram}
                 onChange={(e) => update("instagram", e.target.value)}
@@ -375,8 +452,8 @@ export default function LeadQuestionnaire() {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-gray-900">Facebook page URL</label>
-            <input
+            <label htmlFor="facebook" className="mb-1.5 block text-sm font-semibold text-gray-900">Facebook page URL</label>
+            <input id="facebook"
               type="text"
               value={data.facebook}
               onChange={(e) => update("facebook", e.target.value)}
@@ -386,8 +463,8 @@ export default function LeadQuestionnaire() {
           </div>
 
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-gray-900">Google Maps / Google Business Profile link</label>
-            <input
+            <label htmlFor="google_maps" className="mb-1.5 block text-sm font-semibold text-gray-900">Google Maps / Google Business Profile link</label>
+            <input id="google_maps"
               type="text"
               value={data.google_maps}
               onChange={(e) => update("google_maps", e.target.value)}
@@ -399,33 +476,33 @@ export default function LeadQuestionnaire() {
         </div>
       )}
 
-      {/* Step 3: Contact details */}
-      {step === 2 && (
+      {/* Contact details */}
+      {step === 6 && (
         <div className="space-y-6">
-          <p className="text-sm text-gray-500">Nearly there. We'll send your results and recommendations to your email.</p>
+          {title("Who are we pricing this for?", "Your plan and price are on the next screen.")}
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-gray-900">Your name</label>
-            <input type="text" value={data.name} onChange={(e) => update("name", e.target.value)} required className={inputClass} />
+            <label htmlFor="name" className="mb-1.5 block text-sm font-semibold text-gray-900">Your name</label>
+            <input id="name" type="text" value={data.name} onChange={(e) => update("name", e.target.value)} required className={inputClass} />
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-gray-900">Business name</label>
-            <input type="text" value={data.business_name} onChange={(e) => update("business_name", e.target.value)} required className={inputClass} />
+            <label htmlFor="business_name" className="mb-1.5 block text-sm font-semibold text-gray-900">Business name</label>
+            <input id="business_name" type="text" value={data.business_name} onChange={(e) => update("business_name", e.target.value)} required className={inputClass} />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-gray-900">Email</label>
-              <input type="email" value={data.email} onChange={(e) => update("email", e.target.value)} required className={inputClass} />
+              <label htmlFor="email" className="mb-1.5 block text-sm font-semibold text-gray-900">Email</label>
+              <input id="email" type="email" value={data.email} onChange={(e) => update("email", e.target.value)} required className={inputClass} />
             </div>
             <div>
-              <label className="mb-1.5 block text-sm font-semibold text-gray-900">Phone (optional)</label>
-              <input type="tel" value={data.phone} onChange={(e) => update("phone", e.target.value)} className={inputClass} />
+              <label htmlFor="phone" className="mb-1.5 block text-sm font-semibold text-gray-900">Phone (optional)</label>
+              <input id="phone" type="tel" value={data.phone} onChange={(e) => update("phone", e.target.value)} className={inputClass} />
             </div>
           </div>
           <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
             <label className="flex items-start gap-3 text-sm text-gray-600">
-              <input type="checkbox" required className="mt-0.5 h-4 w-4 rounded border-gray-300 text-emerald-500 focus:ring-emerald-500/20" />
+              <input type="checkbox" required checked={data.consent} onChange={(e) => update("consent", e.target.checked)} className="mt-0.5 h-4 w-4 rounded border-gray-300 text-emerald-500 focus:ring-emerald-500/20" />
               <span>
-                I consent to Apptmint storing my details to provide a digital audit and contact me with recommendations.
+                I consent to Apptmint storing my details to price a plan and contact me about it.
                 My data will be retained for 2 years and I can request deletion at any time.
                 See our <a href="/privacy/" className="font-medium text-emerald-600 hover:underline">privacy policy</a>.
               </span>
@@ -434,65 +511,28 @@ export default function LeadQuestionnaire() {
         </div>
       )}
 
-      {/* Step 4: Results */}
-      {step === 3 && score && (
+      {step === RESULTS && score && (
         <div className="space-y-8">
-          <div className="text-center">
-            <h3 className="text-2xl font-black text-gray-900">Your Digital Score</h3>
-            <div className="relative mx-auto mt-6 flex h-36 w-36 items-center justify-center">
-              <svg className="absolute inset-0" viewBox="0 0 144 144">
-                <circle cx="72" cy="72" r="64" fill="none" stroke="#e5e7eb" strokeWidth="8" />
-                <circle
-                  cx="72" cy="72" r="64"
-                  fill="none"
-                  stroke={score.total >= 60 ? "#10b981" : score.total >= 35 ? "#f59e0b" : "#ef4444"}
-                  strokeWidth="8"
-                  strokeLinecap="round"
-                  strokeDasharray={`${(score.total / 90) * 402} 402`}
-                  transform="rotate(-90 72 72)"
-                />
-              </svg>
-              <div>
-                <p className="text-4xl font-black text-gray-900">{score.total}</p>
-                <p className="text-xs text-gray-400">out of 90</p>
-              </div>
+          {title(`${data.business_name}: ${plan.name}`)}
+          {!saved && (
+            <div role="alert" className="rounded-lg border-2 border-red-300 bg-red-50 p-5 text-base text-red-900">
+              <p>Your details did not reach us, so we can't call you back yet.</p>
+              <button type="button" onClick={handleSubmit} disabled={loading} className="mt-3 cursor-pointer font-bold underline">{loading ? "Sending" : "Send them again"}</button>
             </div>
+          )}
+          <div className="rounded-xl border-2 border-emerald-500 p-6">
+            <p className="text-5xl font-black tabular-nums text-gray-900">£{plan.monthly}<span className="text-lg font-medium text-gray-600"> a month</span></p>
+            {plan.upfront > 0 && <p className="mt-1 text-lg font-semibold text-gray-900">and £{plan.upfront} once, for the website</p>}
+            <ul className="mt-6 space-y-4 text-base text-gray-700">
+              <li><strong className="text-gray-900">{plan.name}, £{plan.price} a month.</strong> {data.staff > 1 ? `All ${data.staff} of you, ${each(plan.price, data.staff)} each. Take someone on and it stays £${plan.price}.` : "Unlimited bookings."}</li>
+              {plan.extras.map((x) => (
+                <li key={x.name}><strong className="text-gray-900">{x.name}, £{x.monthly} a month{x.upfront ? ` and £${x.upfront} once` : ""}.</strong> {x.why} Optional.</li>
+              ))}
+            </ul>
+            {data.locations > 1 && <p className="mt-4 text-base text-gray-700">This is the price for one shop. We will confirm the price for all {data.locations}.</p>}
           </div>
-
-          <div className="grid grid-cols-3 gap-4 text-center">
-            <div className="rounded-xl bg-gray-50 p-4">
-              <p className="text-2xl font-black text-gray-900">{score.digital_presence}<span className="text-sm font-normal text-gray-400">/40</span></p>
-              <p className="mt-1 text-xs font-medium text-gray-500">Digital Presence</p>
-            </div>
-            <div className="rounded-xl bg-gray-50 p-4">
-              <p className="text-2xl font-black text-gray-900">{score.business_size}<span className="text-sm font-normal text-gray-400">/30</span></p>
-              <p className="mt-1 text-xs font-medium text-gray-500">Business Size</p>
-            </div>
-            <div className="rounded-xl bg-gray-50 p-4">
-              <p className="text-2xl font-black text-emerald-600">{score.seo_opportunity}<span className="text-sm font-normal text-gray-400">/40</span></p>
-              <p className="mt-1 text-xs font-medium text-gray-500">SEO Opportunity</p>
-            </div>
-          </div>
-
-          <div className={`rounded-xl border-2 p-6 ${
-            score.effort_level === "High" ? "border-red-200 bg-red-50" :
-            score.effort_level === "Medium" ? "border-yellow-200 bg-yellow-50" :
-            "border-emerald-200 bg-emerald-50"
-          }`}>
-            <div className="flex items-center gap-3">
-              <span className={`rounded-lg px-3 py-1 text-xs font-bold uppercase ${
-                score.effort_level === "High" ? "bg-red-100 text-red-700" :
-                score.effort_level === "Medium" ? "bg-yellow-100 text-yellow-700" :
-                "bg-emerald-100 text-emerald-700"
-              }`}>
-                {score.effort_level} effort
-              </span>
-            </div>
-            <p className="mt-3 text-sm leading-relaxed text-gray-700">{score.tier}</p>
-          </div>
-
           <div>
-            <h4 className="font-bold text-gray-900">Recommendations</h4>
+            <h4 className="font-bold text-gray-900">Getting found online: {score.digital_presence} out of 40</h4>
             <ul className="mt-3 space-y-3">
               {score.recommendations.map((rec, i) => (
                 <li key={i} className="flex items-start gap-3 text-sm text-gray-600">
@@ -505,51 +545,18 @@ export default function LeadQuestionnaire() {
             </ul>
           </div>
 
-          <div className="rounded-xl border border-gray-100 bg-gray-50 p-6 text-center">
-            <p className="text-sm text-gray-500">We'll be in touch with a detailed breakdown and clear pricing within 24 hours.</p>
-            <a
-              href="/contact/"
-              className="mt-4 inline-flex rounded-lg bg-emerald-500 px-6 py-3 text-sm font-semibold text-white transition-all duration-200 hover:bg-emerald-600 hover:shadow-lg hover:shadow-emerald-500/25"
-            >
-              Book a Call to Discuss
-            </a>
-          </div>
+          <a href="/pricing/" className="inline-flex rounded-lg bg-emerald-700 px-6 py-3 text-base font-semibold text-white hover:bg-emerald-800">See what each plan includes</a>
         </div>
       )}
 
-      {/* Navigation buttons */}
-      {step < 3 && (
+      {step < RESULTS && (
         <div className="mt-10 flex items-center justify-between">
-          {step > 0 ? (
-            <button
-              onClick={() => setStep(step - 1)}
-              className="flex items-center gap-1 text-sm font-medium text-gray-400 transition-colors hover:text-gray-600"
-            >
-              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 18l-6-6 6-6" /></svg>
-              Back
-            </button>
-          ) : (
-            <div />
-          )}
-          {step < 2 ? (
-            <button
-              onClick={() => canProceed() && setStep(step + 1)}
-              disabled={!canProceed()}
-              className="rounded-lg bg-emerald-500 px-8 py-3 text-sm font-semibold text-white transition-all duration-200 hover:bg-emerald-600 disabled:opacity-40 disabled:hover:bg-emerald-500"
-            >
-              Continue
-            </button>
-          ) : (
-            <button
-              onClick={handleSubmit}
-              disabled={!canProceed() || loading}
-              className="rounded-lg bg-emerald-500 px-8 py-3 text-sm font-semibold text-white transition-all duration-200 hover:bg-emerald-600 disabled:opacity-40 disabled:hover:bg-emerald-500"
-            >
-              {loading ? "Calculating..." : "See My Score"}
-            </button>
-          )}
+          {step > 0 ? <button type="button" onClick={() => setStep(step - 1)} className="cursor-pointer py-3 text-base font-medium text-gray-600 hover:text-gray-900">Back</button> : <span />}
+          <button type="submit" disabled={!canProceed || loading} className="cursor-pointer rounded-lg bg-emerald-700 px-8 py-3 text-base font-semibold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-40">
+            {step < RESULTS - 1 ? "Next" : loading ? "Working it out" : "Show my price"}
+          </button>
         </div>
       )}
-    </div>
+    </form>
   );
 }

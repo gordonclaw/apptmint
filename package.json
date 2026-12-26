@@ -9,7 +9,8 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "astro": "astro"
+    "astro": "astro",
+    "test": "node --test src/lib/plan.test.ts"
   },
   "dependencies": {
     "@astrojs/react": "^5.0.0",
