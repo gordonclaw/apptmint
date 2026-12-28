@@ -1,0 +1,6 @@
+{
+  "name": "apptmint-booking",
+  "type": "module",
+  "private": true,
+  "scripts": { "test": "node --test", "deploy": "npx wrangler deploy" }
+}

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diary</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@700&family=Inter:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="/style.css">
+<main>
+  <h1 id="shop">Diary</h1>
+  <p id="error" class="error" role="alert"></p>
+  <div id="all" hidden>
+    <a id="add" class="button">Add a booking</a>
+    <div id="list"></div>
+    <h2>Close a day</h2>
+    <form id="close" class="close"><label>Day<input id="date" type="date" required></label><button>Close it</button></form>
+    <p class="quiet">Nobody can book on a closed day. Bookings you already have stay in your diary.</p>
+  </div>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id), slug = location.pathname.split("/")[2];
+const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text }, props);
+const day = (d, o = { weekday: "long", day: "numeric", month: "long" }) => new Date(d.slice(0, 10) + "T12:00Z").toLocaleDateString("en-GB", { ...o, timeZone: "UTC" });
+// The key sits after the # so it is never sent in a web address.
+const call = async (action, body) => {
+  let r; try { r = await fetch("/api/" + slug + "/" + action, { method: body ? "POST" : "GET", headers: { "x-key": location.hash.slice(1), "Content-Type": "application/json" }, body: body && JSON.stringify(body) }); } catch { throw new Error("No connection. Please try again."); }
+  const b = await r.json(); if (!r.ok) throw new Error(b.error); return b;
+};
+const act = async (action, body) => { $("error").textContent = ""; try { await call(action, body); await load(); } catch (x) { $("error").textContent = x.message; } };
+async function load() {
+  const d = await call("diary"); document.title = $("shop").textContent = d.name + " diary"; $("date").min = d.today; $("add").href = "/book/" + slug;
+  $("list").replaceChildren(); let last = "";
+  for (const b of d.bookings) {
+    const date = b.starts.slice(0, 10); if (date !== last) $("list").append(el("h2", (date === d.today ? "Today, " : "") + day(date))); last = date;
+    const row = el("div", "", { className: "row" }), what = el("div", b.service ? b.name + ", " + b.service + (b.place ? ", " + b.place : "") : "Closed all day");
+    if (b.phone) what.append(el("br"), el("a", b.phone, { href: "tel:" + b.phone }));
+    const x = el("button", b.service ? "Cancel" : "Open"); let sure = false;
+    x.onclick = () => { if (sure || !b.service) return act("remove", { id: b.id }); sure = true; x.textContent = "Sure?"; }; // second press does it
+    row.append(el("strong", b.service ? b.starts.slice(11) : ""), what, x); $("list").append(row);
+  }
+  if (!d.bookings.length) $("list").append(el("p", "Nothing booked yet."));
+  $("all").hidden = false;
+}
+$("close").onsubmit = (e) => { e.preventDefault(); act("close", { date: $("date").value }); };
+load().catch((x) => { $("error").textContent = x.message; });
+addEventListener("focus", () => load().catch(() => {}));
+</script>
+</html>

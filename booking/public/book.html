@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book an appointment</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@700&family=Inter:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="/style.css">
+<main>
+  <h1 id="shop">Book an appointment</h1>
+  <p id="error" class="error" role="alert"></p>
+  <form id="form" hidden>
+    <h2>What would you like?</h2><div id="services" class="list"></div>
+    <div id="when" hidden>
+      <h2>Which day?</h2><div id="days" class="days"></div>
+      <h2 id="day-name"></h2><div id="times"></div>
+    </div>
+    <div id="who" hidden>
+      <h2>Your details</h2>
+      <label for="name">Name</label><input id="name" autocomplete="name" maxlength="80" required>
+      <label for="phone">Mobile number</label><input id="phone" type="tel" autocomplete="tel" maxlength="30" required>
+      <button id="go" class="main"></button>
+      <p class="quiet" id="privacy"></p>
+    </div>
+  </form>
+  <section id="done" hidden>
+    <h2 tabindex="-1" id="done-title">You're booked</h2>
+    <p id="summary"></p>
+    <a id="wa" class="button" target="_blank" rel="noopener"></a>
+    <p class="quiet">Need to change it? Send a message on WhatsApp.</p>
+  </section>
+</main>
+<script type="module">
+const $ = (id) => document.getElementById(id), slug = location.pathname.split("/")[2];
+const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text }, props);
+const day = (d, o = { weekday: "long", day: "numeric", month: "long" }) => new Date(d.slice(0, 10) + "T12:00Z").toLocaleDateString("en-GB", { ...o, timeZone: "UTC" });
+const pick = { service: null, start: null };
+let shop, days = [];
+const fail = (m) => { $("error").textContent = m; if (m) $("error").scrollIntoView({ block: "center" }); };
+const get = async (path, opts) => {
+  let r; try { r = await fetch("/api/" + slug + path, opts); } catch { throw new Error("No connection. Please try again."); }
+  const b = await r.json(); if (!r.ok) throw Object.assign(new Error(b.error), { status: r.status }); return b;
+};
+const money = (n) => "£" + (n % 1 ? n.toFixed(2) : n);
+const press = (box, b) => { for (const x of box.children) x.setAttribute("aria-pressed", x === b); };
+
+async function loadTimes(keep) {
+  days = (await get("/times?service=" + pick.service)).filter((d) => d.times.length);
+  $("days").replaceChildren(...days.map((d) => {
+    const b = el("button", day(d.date, { weekday: "short", day: "numeric", month: "short" }), { type: "button" });
+    for (const p of new Set(d.times.map((t) => t.place))) if (p) b.append(el("small", p));
+    b.onclick = () => showDay(d, b); return b;
+  }));
+  $("when").hidden = false;
+  if (!days.length) { $("who").hidden = true; $("times").replaceChildren(); $("day-name").textContent = "No free times in the next four weeks"; return; }
+  const i = Math.max(0, days.findIndex((d) => d.date === keep)); showDay(days[i], $("days").children[i]);
+}
+function showDay(d, b) {
+  press($("days"), b); pick.start = null; $("who").hidden = true;
+  $("day-name").textContent = day(d.date);
+  const button = ({ time: t }) => {
+    const b = el("button", t, { type: "button" });
+    b.onclick = () => { for (const x of $("times").querySelectorAll("button")) x.setAttribute("aria-pressed", x === b); pick.start = d.date + "T" + t; $("go").textContent = "Book " + day(d.date, { weekday: "short", day: "numeric", month: "short" }) + " at " + t; $("who").hidden = false; };
+    return b;
+  };
+  $("times").replaceChildren(...[...new Set(d.times.map((t) => t.place))].flatMap((p) => { // one group of times for each place that day
+    const box = el("div", "", { className: "times" }); box.append(...d.times.filter((t) => t.place === p).map(button));
+    return p ? [el("h3", p), box] : [box];
+  }));
+}
+$("form").onsubmit = async (e) => {
+  e.preventDefault(); if (!pick.start) return; fail(""); $("go").disabled = true;
+  try {
+    const name = $("name").value.trim();
+    const b = await get("/book", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...pick, name, phone: $("phone").value }) });
+    const when = day(b.starts) + " at " + b.starts.slice(11);
+    $("summary").textContent = b.service + " with " + shop.name + (b.place ? " in " + b.place : "") + ", " + when + ". " + money(b.price) + ", paid on the day.";
+    $("wa").textContent = "Tell " + shop.name + " on WhatsApp";
+    $("wa").href = "https://wa.me/" + b.whatsapp + "?text=" + encodeURIComponent("Hi, it's " + name + ". I've booked " + b.service + " on " + when + (b.place ? " in " + b.place : "") + ".");
+    $("form").hidden = true; $("done").hidden = false; $("done-title").focus();
+  } catch (x) {
+    const date = pick.start.slice(0, 10);
+    fail(x.message); if (x.status === 409) await loadTimes(date).catch(() => {});
+  }
+  $("go").disabled = false;
+};
+try {
+  shop = await get("");
+  document.title = $("shop").textContent = "Book with " + shop.name;
+  $("privacy").textContent = "Your name and number are only used by " + shop.name + " for this booking.";
+  $("services").replaceChildren(...shop.services.map((s, i) => {
+    const b = el("button", "", { type: "button" }); b.append(el("span", s.name + ", " + s.mins + " minutes"), el("strong", money(s.price)));
+    b.onclick = async () => { press($("services"), b); pick.service = i; fail(""); try { await loadTimes(pick.start?.slice(0, 10)); } catch (x) { fail(x.message); } };
+    return b;
+  }));
+  $("form").hidden = false;
+} catch (x) { fail(x.message); }
+</script>
+</html>

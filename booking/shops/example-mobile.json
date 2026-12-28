@@ -1,0 +1,50 @@
+{
+  "slug": "example-mobile",
+  "name": "Example Mobile Barber",
+  "whatsapp": "447700900123",
+  "services": [
+    {
+      "name": "Haircut",
+      "mins": 30,
+      "price": 18
+    },
+    {
+      "name": "Haircut and beard",
+      "mins": 45,
+      "price": 26
+    },
+    {
+      "name": "Beard trim",
+      "mins": 15,
+      "price": 10
+    }
+  ],
+  "hours": {
+    "1": [
+      [
+        "09:00",
+        "12:00",
+        "Leith"
+      ],
+      [
+        "13:30",
+        "17:00",
+        "Portobello"
+      ]
+    ],
+    "3": [
+      [
+        "10:00",
+        "16:00",
+        "Musselburgh"
+      ]
+    ],
+    "5": [
+      [
+        "09:00",
+        "17:00",
+        "Leith"
+      ]
+    ]
+  }
+}

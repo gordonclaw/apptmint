@@ -1,0 +1,29 @@
+:root { --mint: #047857; --ink: #0f172a; --line: #cbd5e1; --soft: #ecfdf5; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; color: var(--ink); background: #fff; font: 18px/1.45 Inter, system-ui, sans-serif; }
+main { max-width: 40rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+h1, h2 { font-family: "Anek Latin", system-ui, sans-serif; line-height: 1.1; margin: 0; }
+h1 { font-size: 2.4rem; } h2 { font-size: 1.5rem; margin: 2.2rem 0 .8rem; }
+p { margin: .6rem 0; }
+button, input, .button { font: inherit; border-radius: 10px; min-height: 48px; }
+button { cursor: pointer; border: 2px solid var(--line); background: #fff; color: inherit; padding: .6rem 1rem; }
+button:hover { border-color: var(--mint); }
+button[aria-pressed=true] { border-color: var(--mint); background: var(--soft); font-weight: 600; }
+:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+.main, .button { display: block; width: 100%; border: 0; background: var(--mint); color: #fff; font-weight: 700; text-align: center; text-decoration: none; padding: .9rem 1rem; margin-top: 1.4rem; }
+.main:disabled { opacity: .6; }
+.list { display: grid; gap: .6rem; }
+.list button { display: flex; justify-content: space-between; gap: 1rem; text-align: left; }
+.days { display: flex; gap: .5rem; overflow-x: auto; padding: 4px; }
+.days button { flex: 0 0 8.4rem; padding: .6rem .4rem; text-align: center; overflow-wrap: anywhere; }
+.days small { display: block; color: #475569; }
+h3 { font-size: 1.1rem; margin: 1rem 0 .5rem; }
+.times { display: grid; grid-template-columns: repeat(auto-fill, minmax(5.2rem, 1fr)); gap: .5rem; }
+label { display: block; font-weight: 600; margin-top: 1rem; }
+input { display: block; width: 100%; border: 2px solid var(--line); padding: .6rem .8rem; margin-top: .3rem; }
+.error { color: #b91c1c; font-weight: 600; }
+.quiet { color: #475569; }
+.row { display: grid; grid-template-columns: 4rem 1fr auto; gap: .8rem; align-items: center; border-top: 1px solid var(--line); padding: .7rem 0; }
+.row a { color: var(--mint); }
+.close { display: grid; grid-template-columns: 1fr auto; gap: .6rem; align-items: end; }
