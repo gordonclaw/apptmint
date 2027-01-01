@@ -97,7 +97,7 @@ async function api(req, env, slug, action) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), [, first, slug = "", action] = url.pathname.split("/");
-    if (url.hostname === "www.apptmint.co.uk") return Response.redirect("https://apptmint.co.uk" + url.pathname + url.search, 301);
+    if (url.hostname === "www.apptmint.co.uk" || url.hostname.endsWith(".workers.dev")) return Response.redirect("https://apptmint.co.uk" + url.pathname + url.search, 301);
     if (url.pathname === "/api/signup" && req.method === "POST") return signup(req, env);
     if (first === "api") return api(req, env, slug, action);
     if ((first === "book" || first === "diary") && slug) return env.ASSETS.fetch(new URL("/" + first, url));
