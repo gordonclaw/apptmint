@@ -64,7 +64,7 @@ test("signup keeps good details and refuses bad ones; the example page saves not
   const db = new DatabaseSync(":memory:"); db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
   db.prepare("insert into shops values ('example', 'E', '447700900123', ?, ?, 'x')").run(JSON.stringify([{ name: "Cut", mins: 30, price: 18 }]), JSON.stringify(all));
   const prepare = (sql) => { let v = []; const st = db.prepare(sql), o = { bind: (...x) => (v = x, o), first: async () => st.get(...v) ?? null, all: async () => ({ results: st.all(...v) }), run: async () => ({ meta: { changes: st.run(...v).changes } }) }; return o; };
-  const env = { DB: { prepare }, LIMIT: { limit: async () => ({ success: true }) } };
+  const sent = [], env = { DB: { prepare }, LIMIT: { limit: async () => ({ success: true }) }, LEADS: { send: async (m) => { sent.push(m.subject); if (sent.length > 1) throw new Error("mail down"); } } };
   const post = async (path, body) => (await worker.fetch(new Request("https://x/api/" + path, { method: "POST", body: JSON.stringify(body) }), env)).status;
   assert.equal(await post("signup", { business: "Cuts", contact: "07700 900123" }), 200);
   assert.equal(await post("signup", { business: "Cuts", contact: "a@b.co", plan: "A shop with a team" }), 200);
@@ -72,6 +72,8 @@ test("signup keeps good details and refuses bad ones; the example page saves not
   assert.equal(await post("signup", { business: "", contact: "a@b.co" }), 400);
   assert.equal(await post("signup", { business: "Bot", contact: "a@b.co", extra: "x" }), 200);
   assert.deepEqual(db.prepare("select plan from signups").all().map((r) => r.plan), ["solo", "shop"]);
+  assert.deepEqual(sent, ["apptmint sign-up: Cuts", "apptmint sign-up: Cuts"]);
+  assert.equal((await worker.fetch(new Request("https://x/pricing/"), env)).headers.get("location"), "https://x/");
   const day = ukNow(new Date(Date.now() + 2 * 864e5)).slice(0, 10);
   assert.equal(await post("example/book", { service: 0, start: day + "T09:00", name: "A", phone: "07700900123" }), 200);
   assert.equal(db.prepare("select count(*) n from bookings").get().n, 0);

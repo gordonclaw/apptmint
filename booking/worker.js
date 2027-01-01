@@ -50,6 +50,11 @@ async function signup(req, env) {
   if (!business) return reply({ error: "We need your business name" }, 400);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact) && !/^\+?\d{10,15}$/.test(contact.replace(/[\s()-]/g, ""))) return reply({ error: "That mobile or email does not look right" }, 400);
   await env.DB.prepare("insert into signups (business, contact, plan) values (?, ?, ?)").bind(business, contact, b.plan === "A shop with a team" ? "shop" : "solo").run();
+  const line = (s) => s.replace(/\s+/g, " ");
+  try { // the sign-up is already saved, so a failed email must not show the customer an error
+    await env.LEADS.send({ from: { email: "leads@notify.doticrosst.com", name: "apptmint website" }, to: "hello@doticrosst.com", subject: `apptmint sign-up: ${line(business)}`,
+      text: `Business: ${line(business)}\nContact: ${line(contact)}\nPlan: ${b.plan === "A shop with a team" ? "Shop, tell them when it is ready" : "Solo"}` });
+  } catch (e) { console.error("sign-up email failed", e?.code, e?.message); }
   return reply({ ok: true });
 }
 
@@ -95,6 +100,7 @@ export default {
     if (url.pathname === "/api/signup" && req.method === "POST") return signup(req, env);
     if (first === "api") return api(req, env, slug, action);
     if ((first === "book" || first === "diary") && slug) return env.ASSETS.fetch(new URL("/" + first, url));
+    if (/^(features|pricing|solutions|get-started|setup|chairs|contact|roadmap|security|terms)$/.test(first)) return Response.redirect(url.origin + "/", 301); // pages on the old site
     return env.ASSETS.fetch(req);
   },
 };
