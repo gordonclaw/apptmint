@@ -20,3 +20,11 @@ create table if not exists bookings (
   created_at text not null default (datetime('now'))
 );
 create index if not exists bookings_shop on bookings (shop, starts);
+-- People who ask for a booking page on the front page (1 Jan 2027).
+create table if not exists signups (
+  id         integer primary key autoincrement,
+  business   text not null,
+  contact    text not null,
+  plan       text not null,          -- solo or shop
+  created_at text not null default (datetime('now'))
+);

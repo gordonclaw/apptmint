@@ -2,8 +2,8 @@
 <html lang="en-GB">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Book an appointment</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Latin:wght@700&family=Inter:wght@400;600;700&display=swap">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700;800&display=swap">
+<link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/style.css">
 <main>
   <h1 id="shop">Book an appointment</h1>
   <p id="error" class="error" role="alert"></p>
@@ -73,6 +73,7 @@ $("form").onsubmit = async (e) => {
     const b = await get("/book", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...pick, name, phone: $("phone").value }) });
     const when = day(b.starts) + " at " + b.starts.slice(11);
     $("summary").textContent = b.service + " with " + shop.name + (b.place ? " in " + b.place : "") + ", " + when + ". " + money(b.price) + ", paid on the day.";
+    $("wa").hidden = b.example; if (b.example) $("summary").textContent += " This is only an example, so nothing was saved.";
     $("wa").textContent = "Tell " + shop.name + " on WhatsApp";
     $("wa").href = "https://wa.me/" + b.whatsapp + "?text=" + encodeURIComponent("Hi, it's " + name + ". I've booked " + b.service + " on " + when + (b.place ? " in " + b.place : "") + ".");
     $("form").hidden = true; $("done").hidden = false; $("done-title").focus();

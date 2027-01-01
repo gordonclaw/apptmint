@@ -59,3 +59,20 @@ test("a mobile barber has a place for each part of the day, and the booking keep
   assert.equal((await call("a/book", { service: 0, start: date + "T11:00", name: "Sam", phone: "07700900456" }))[1].place, "Portobello");
   assert.equal((await call("a/diary", null, "key-a"))[1].bookings[0].place, "Portobello");
 });
+
+test("signup keeps good details and refuses bad ones; the example page saves nothing", async () => {
+  const db = new DatabaseSync(":memory:"); db.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
+  db.prepare("insert into shops values ('example', 'E', '447700900123', ?, ?, 'x')").run(JSON.stringify([{ name: "Cut", mins: 30, price: 18 }]), JSON.stringify(all));
+  const prepare = (sql) => { let v = []; const st = db.prepare(sql), o = { bind: (...x) => (v = x, o), first: async () => st.get(...v) ?? null, all: async () => ({ results: st.all(...v) }), run: async () => ({ meta: { changes: st.run(...v).changes } }) }; return o; };
+  const env = { DB: { prepare }, LIMIT: { limit: async () => ({ success: true }) } };
+  const post = async (path, body) => (await worker.fetch(new Request("https://x/api/" + path, { method: "POST", body: JSON.stringify(body) }), env)).status;
+  assert.equal(await post("signup", { business: "Cuts", contact: "07700 900123" }), 200);
+  assert.equal(await post("signup", { business: "Cuts", contact: "a@b.co", plan: "A shop with a team" }), 200);
+  assert.equal(await post("signup", { business: "Cuts", contact: "hello" }), 400);
+  assert.equal(await post("signup", { business: "", contact: "a@b.co" }), 400);
+  assert.equal(await post("signup", { business: "Bot", contact: "a@b.co", extra: "x" }), 200);
+  assert.deepEqual(db.prepare("select plan from signups").all().map((r) => r.plan), ["solo", "shop"]);
+  const day = ukNow(new Date(Date.now() + 2 * 864e5)).slice(0, 10);
+  assert.equal(await post("example/book", { service: 0, start: day + "T09:00", name: "A", phone: "07700900123" }), 200);
+  assert.equal(db.prepare("select count(*) n from bookings").get().n, 0);
+});

@@ -1,4 +1,7 @@
 /*
-  X-Robots-Tag: noindex
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff
+/book
+  X-Robots-Tag: noindex
+/diary
+  X-Robots-Tag: noindex

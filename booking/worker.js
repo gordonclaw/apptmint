@@ -32,12 +32,25 @@ async function book(env, shop, body, now) {
   const gone = () => reply({ error: "Sorry, that time has just gone. Please choose another." }, 409);
   const slot = free.find((d) => d.date === date)?.times.find((t) => t.time === time);
   if (!slot) return gone();
+  if (shop.slug.startsWith("example")) return reply({ starts: `${date}T${time}`, service: service.name, price: service.price, place: slot.place, example: true }); // the public demo keeps nothing
   const starts = `${date}T${time}`, ends = at(date, mins(time) + service.mins);
   // The check is inside the insert, so two people pressing Book together cannot both get the time.
   const r = await env.DB.prepare(`insert into bookings (shop, starts, ends, service, price, name, phone, place)
     select ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 where not exists (select 1 from bookings where shop = ?1 and starts < ?3 and ends > ?2)`)
     .bind(shop.slug, starts, ends, service.name, service.price, name, phone, slot.place ?? null).run();
   return r.meta.changes ? reply({ starts, service: service.name, price: service.price, place: slot.place, whatsapp: shop.whatsapp }) : gone();
+}
+
+async function signup(req, env) {
+  if (Number(req.headers.get("content-length") || 0) > 5000) return reply({ error: "Too large" }, 413);
+  const { success } = await env.LIMIT.limit({ key: req.headers.get("cf-connecting-ip") ?? "none" });
+  if (!success) return reply({ error: "Too many tries. Please wait a minute." }, 429);
+  const b = await req.json().catch(() => null), business = String(b?.business ?? "").trim().slice(0, 80), contact = String(b?.contact ?? "").trim().slice(0, 120);
+  if (b?.extra) return reply({ ok: true }); // a hidden box only a robot fills in
+  if (!business) return reply({ error: "We need your business name" }, 400);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact) && !/^\+?\d{10,15}$/.test(contact.replace(/[\s()-]/g, ""))) return reply({ error: "That mobile or email does not look right" }, 400);
+  await env.DB.prepare("insert into signups (business, contact, plan) values (?, ?, ?)").bind(business, contact, b.plan === "A shop with a team" ? "shop" : "solo").run();
+  return reply({ ok: true });
 }
 
 async function api(req, env, slug, action) {
@@ -79,6 +92,7 @@ async function api(req, env, slug, action) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url), [, first, slug = "", action] = url.pathname.split("/");
+    if (url.pathname === "/api/signup" && req.method === "POST") return signup(req, env);
     if (first === "api") return api(req, env, slug, action);
     if ((first === "book" || first === "diary") && slug) return env.ASSETS.fetch(new URL("/" + first, url));
     return env.ASSETS.fetch(req);
